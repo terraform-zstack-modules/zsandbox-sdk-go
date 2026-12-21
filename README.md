@@ -69,3 +69,7 @@ and SourceSandboxID and confirm process loss. A separate explicit disk wake
 uses `mode := client.WorkspaceDisk` and
 `client.WorkspaceIntent{Action:"wake", Mode:&mode, WorkspaceID:&id, VersionID:&chosen, Lease:&w.Lease, TTLSeconds:&ttl}`
 with a new key. Verify the replacement SandboxID and file contents.
+
+## License
+
+[Apache License 2.0](LICENSE)
