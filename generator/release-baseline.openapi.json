@@ -1,0 +1,1104 @@
+{
+  "components": {
+    "responses": {
+      "AgentSandboxProblem": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "expired": {
+                "value": {
+                  "error": "EXPIRED"
+                }
+              },
+              "forbidden": {
+                "value": {
+                  "error": "FORBIDDEN"
+                }
+              },
+              "hidden": {
+                "value": {
+                  "error": "NOT_FOUND"
+                }
+              },
+              "unavailable": {
+                "value": {
+                  "error": "GUEST_UNAVAILABLE"
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AgentSandboxError"
+            }
+          }
+        },
+        "description": "Tenant request rejection or state unavailable. Cross-tenant IDs return the same NOT_FOUND as an absent ID."
+      }
+    },
+    "schemas": {
+      "AgentSandboxCommand": {
+        "properties": {
+          "argv": {
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "argv"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxConnection": {
+        "properties": {
+          "protocolVersion": {
+            "type": "integer"
+          },
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "protocolVersion"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxCreate": {
+        "properties": {
+          "reference": {
+            "maxLength": 96,
+            "type": "string"
+          },
+          "templateVersion": {
+            "pattern": "^(agent-linux-v3|sandbox-tpl-[0-9a-f]{32})$",
+            "type": "string"
+          },
+          "ttlSeconds": {
+            "default": 900,
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templateVersion"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxDigest": {
+        "properties": {
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxError": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "executionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "observedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxExecution": {
+        "properties": {
+          "endedAtMS": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "executionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startedAtMS": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "Running",
+              "Exited",
+              "Cancelled",
+              "TimedOut",
+              "Unknown"
+            ],
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "executionId",
+          "state",
+          "exitCode",
+          "stdout",
+          "stderr",
+          "timedOut",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxExecutionMetadata": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "executionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "Running",
+              "Exited",
+              "Cancelled",
+              "TimedOut",
+              "Unknown",
+              "Rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "executionId",
+          "state",
+          "exitCode",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxFile": {
+        "properties": {
+          "content": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxMetadata": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "executions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSandboxExecutionMetadata"
+            },
+            "type": "array"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "properties": {
+              "cancel": {
+                "type": "boolean"
+              },
+              "content": {
+                "type": "boolean"
+              },
+              "destroy": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "readyAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reclaimedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "revocationState": {
+            "enum": [
+              "None",
+              "Pending",
+              "Confirmed"
+            ],
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtimeState": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "Accepted",
+              "Starting",
+              "Ready",
+              "Unknown",
+              "Expired",
+              "Reclaiming",
+              "Destroyed"
+            ],
+            "type": "string"
+          },
+          "templateVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "templateVersion",
+          "state",
+          "runtimeState"
+        ],
+        "type": "object"
+      },
+      "AgentSandboxReceipt": {
+        "properties": {
+          "operationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sandboxId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "operationId"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "oidc": {
+        "openIdConnectUrl": "https://issuer.invalid/.well-known/openid-configuration",
+        "type": "openIdConnect"
+      },
+      "sandboxApplication": {
+        "description": "Tenant Sandbox application credential issued through a verified management session",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "ZSVirt Sandbox tenant SDK",
+    "version": "0.1.0-alpha.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1alpha1/sandboxes": {
+      "get": {
+        "operationId": "listAgentSandboxes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "reference",
+            "schema": {
+              "maxLength": 96,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "Accepted",
+                "Starting",
+                "Ready",
+                "Unknown",
+                "Reclaiming",
+                "Destroyed",
+                "Expired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "templateVersion",
+            "schema": {
+              "pattern": "^(agent-linux-v[1-3]|sandbox-tpl-[0-9a-f]{32})$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/AgentSandboxMetadata"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Metadata for the visible sandboxes in this tenant"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      },
+      "post": {
+        "operationId": "createAgentSandbox",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSandboxCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "operationId": "01900000-0000-7000-8000-000000000002",
+                  "sandboxId": "01900000-0000-7000-8000-000000000001"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxReceipt"
+                }
+              }
+            },
+            "description": "Admit a trusted template. Replay the normalized request under the same subject and key to recover the same IDs."
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}": {
+      "delete": {
+        "operationId": "destroyAgentSandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxReceipt"
+                }
+              }
+            },
+            "description": "Request host reclamation"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      },
+      "get": {
+        "operationId": "getAgentSandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxMetadata"
+                }
+              }
+            },
+            "description": "Lifecycle and persisted observation"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/connect": {
+      "get": {
+        "operationId": "connectAgentSandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxConnection"
+                }
+              }
+            },
+            "description": "Reconnect after a current binding handshake without extending TTL"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "GUEST_UNAVAILABLE"
+                }
+              }
+            },
+            "description": "Waiting for a ready guest or a fenced or unreachable Host"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/executions": {
+      "post": {
+        "operationId": "executeAgentSandboxCommand",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "argv": [
+                  "python3",
+                  "sum.py"
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AgentSandboxCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxExecution"
+                }
+              }
+            },
+            "description": "Replay the already registered execution by the original sandbox and request key"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxExecution"
+                }
+              }
+            },
+            "description": "Register and start argv in the guest"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "busy": {
+                    "value": {
+                      "error": "BUSY"
+                    }
+                  },
+                  "conflict": {
+                    "value": {
+                      "error": "CONFLICT"
+                    }
+                  },
+                  "lostAck": {
+                    "value": {
+                      "error": "OUTCOME_UNKNOWN"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxError"
+                }
+              }
+            },
+            "description": "Busy, request key conflict, or outcome unknown. Recover with the original Execution ID or request key.",
+            "headers": {
+              "X-Execution-ID": {
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/executions/{eid}": {
+      "get": {
+        "operationId": "getAgentSandboxExecution",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "executionId": "01900000-0000-7000-8000-000000000003",
+                  "exitCode": 1,
+                  "state": "Exited",
+                  "stderr": "KeyError: 'total'",
+                  "stdout": "",
+                  "timedOut": false,
+                  "truncated": false
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxExecution"
+                }
+              }
+            },
+            "description": "Guest execution result. A nonzero exit code is a completed execution."
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/executions/{eid}/cancel": {
+      "post": {
+        "operationId": "cancelAgentSandboxExecution",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxExecution"
+                }
+              }
+            },
+            "description": "Request cancellation and return the current execution snapshot"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/executions/{eid}/events": {
+      "get": {
+        "operationId": "subscribeAgentSandboxExecution",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "example": "id: 1\nevent: stdout\ndata: {\"cursor\":1,\"type\":\"stdout\",\"data\":\"NDIK\"}\n\nid: 2\nevent: exit\ndata: {\"cursor\":2,\"type\":\"exit\",\"state\":\"Exited\",\"exitCode\":0}\n\nevent: end\ndata: {}\n",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "SSE with strictly increasing IDs and JSON data. stdout and stderr data are Base64 encoded. End of subscription is signaled by an end event after the execution's terminal event. Closing a subscription does not cancel the command."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "CURSOR_GAP"
+                }
+              }
+            },
+            "description": "Unavailable cursor or unknown launch outcome"
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    },
+    "/api/v1alpha1/sandboxes/{id}/files/{name}": {
+      "get": {
+        "operationId": "readAgentSandboxFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxFile"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Read up to 8 MiB of guest workspace data. Request application/octet-stream for raw bytes.",
+            "headers": {
+              "X-Content-SHA256": {
+                "schema": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      },
+      "put": {
+        "operationId": "writeAgentSandboxFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for application/octet-stream.",
+            "in": "header",
+            "name": "X-Content-SHA256",
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSandboxFile"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "maxLength": 8388608,
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSandboxDigest"
+                }
+              }
+            },
+            "description": "Atomically replace a workspace file. A replay is scoped to the sandbox and returns its original receipt."
+          },
+          "default": {
+            "$ref": "#/components/responses/AgentSandboxProblem"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "sandboxApplication": []
+          }
+        ],
+        "x-internal": true
+      }
+    }
+  }
+}

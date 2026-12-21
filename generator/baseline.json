@@ -1,0 +1,12 @@
+{
+  "analyticsBaseline": {
+    "distribution": "zsvirt-sdk-python",
+    "openapiSHA256": "283c0c5f88d27cc7b8d66a0a27479ec4328a060fa3d27f9850e3f50747e6dc20",
+    "version": "0.4.0",
+    "wheelSHA256": "a11cea4554c7a06e4674cc6108c9099311d19972445d75fa3482aabb2eef710b"
+  },
+  "openapiSHA256": "9adaf9022b4384753325e0862b45fb3308af5555b74ec5710461af589ed34ec1",
+  "sourceModule": "github.com/terraform-zstack-modules/zsvirt-sdk-go",
+  "sourceModuleSum": "h1:xWrnL3wfvcP4b+FoAV+rdUVx28M5fUc3dTkXizPWQ1o=",
+  "sourceVersion": "v0.1.1-sb141.1"
+}

@@ -1,0 +1,42 @@
+name: ZSandbox Go SDK
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.13'
+      - run: scripts/sdkgen install
+      - run: go mod download
+      - name: Check the contract and generated code
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          SDK_BREAKING_APPROVAL_PUBLIC_KEY: ${{ vars.SDK_BREAKING_APPROVAL_PUBLIC_KEY }}
+          RELEASE_BASELINE_SHA256: ${{ vars.SANDBOX_RELEASE_BASELINE_SHA256 }}
+          GOPROXY: 'off'
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base="${PR_BASE_SHA:?missing pull request base}" ;;
+            push) base="${PUSH_BEFORE_SHA:?missing previous push commit}" ;;
+            workflow_dispatch) base="" ;;
+            *) exit 1 ;;
+          esac
+          if [[ -n "$base" && "$base" != 0000000000000000000000000000000000000000 ]]; then
+            [[ "$base" =~ ^[0-9a-f]{40}$ && "$(git cat-file -t "$base")" == commit ]]
+            export SDK_CONTRACT_BASELINE_FILE="$(mktemp)"
+            trap 'unlink "$SDK_CONTRACT_BASELINE_FILE"' EXIT
+            git show "$base:generator/sandbox.openapi.json" > "$SDK_CONTRACT_BASELINE_FILE"
+            export SDK_CONTRACT_BASELINE_SHA256="$(sha256sum "$SDK_CONTRACT_BASELINE_FILE" | cut -d' ' -f1)"
+          else
+            export SDK_CONTRACT_BASELINE_FILE=generator/release-baseline.openapi.json
+            export SDK_CONTRACT_BASELINE_SHA256="${RELEASE_BASELINE_SHA256:?configure the protected release baseline digest}"
+          fi
+          scripts/verify
