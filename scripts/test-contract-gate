@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export GOWORK=off PYTHONDONTWRITEBYTECODE=1
+unset SDK_CONTRACT_BASELINE_FILE SDK_CONTRACT_BASELINE_SHA256 SDK_BREAKING_APPROVAL_DIR SDK_BREAKING_APPROVAL_KEY_FILE SDK_BREAKING_APPROVAL_PUBLIC_KEY
+python3 - <<'PY'
+import copy,json,os,subprocess,tempfile
+from pathlib import Path
+
+baseline=json.loads(Path("generator/release-baseline.openapi.json").read_text())
+with tempfile.TemporaryDirectory(prefix="sandbox-sdk-gate-") as scratch:
+    root=Path(scratch)
+    for mutation in ("ttl-maximum", "template-minimum-length", "new-restricted-optional-field"):
+        doc=copy.deepcopy(baseline)
+        create=doc["components"]["schemas"]["AgentSandboxCreate"]["properties"]
+        if mutation=="ttl-maximum":
+            create["ttlSeconds"]["maximum"]=1800
+        elif mutation=="template-minimum-length":
+            create["templateVersion"]["minLength"]=20
+        else:
+            create["newOptional"]={"type":"string","minLength":4}
+        contract=root/(mutation+".json")
+        contract.write_text(json.dumps(doc),encoding="utf-8")
+        generated=root/(mutation+"-generated")
+        for mode in ("generate","check"):
+            subprocess.run(["scripts/sdkgen",mode,str(contract),str(generated)],check=True)
+        env=dict(os.environ,SDK_CONTRACT_CANDIDATE_FILE=str(contract),SDK_GENERATED_DIR=str(generated))
+        r=subprocess.run(["scripts/verify"],env=env,text=True,capture_output=True)
+        assert r.returncode and "requires signed approval evidence" in r.stderr,r.stdout+r.stderr
+        print(f"{mutation}: regenerated input rejected")
+PY

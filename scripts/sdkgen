@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk="$PWD"
+version="$(cat generator/tool-version)"
+tool="${SDKGEN_OAPI:-$sdk/.local/bin/oapi-codegen}"
+if [[ "${1:-}" == install ]]; then
+    mkdir -p "$(dirname "$tool")"
+    GOBIN="$(dirname "$tool")" GOWORK=off go install "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$version"
+    exit
+fi
+mode="${1:-check}"
+shift || true
+contract="${1:-$sdk/generator/sandbox.openapi.json}"
+out="${2:-$sdk/internal/generated}"
+if [[ ! -x "$tool" ]] || ! go version -m "$tool" | awk -v v="$version" '$1=="mod" && $2=="github.com/oapi-codegen/oapi-codegen/v2" && $3==v { found=1 } END { exit !found }'; then
+    echo "Install the pinned tool with scripts/sdkgen install." >&2
+    exit 1
+fi
+case "$mode" in
+    generate) mkdir -p "$out"; tmp="$(mktemp -d "$out/.sdkgen.XXXXXXXX")" ;;
+    check) tmp="$(mktemp -d)" ;;
+    *) echo "usage: scripts/sdkgen [install|generate|check] [contract] [output-directory]" >&2; exit 2 ;;
+esac
+trap 'rm -rf "$tmp"' EXIT
+PYTHONDONTWRITEBYTECODE=1 python3 generator/go_input.py "$contract" "$tmp/input.json"
+digest="$(shasum -a 256 "$contract" | awk '{print $1}')"
+{
+    printf '// OpenAPI contract SHA-256: %s\n' "$digest"
+    "$tool" -config generator/oapi.yaml "$tmp/input.json"
+} > "$tmp/protocol.gen.go"
+if [[ "$mode" == generate ]]; then
+    mv "$tmp/protocol.gen.go" "$out/protocol.gen.go"
+else
+    diff -ru "$tmp/protocol.gen.go" "$out/protocol.gen.go"
+    unexpected="$(find "$out" -maxdepth 1 -type f -name '*.gen.go' ! -name protocol.gen.go -print)"
+    if [[ -n "$unexpected" ]]; then printf 'Unexpected generated files:\n%s\n' "$unexpected" >&2; exit 1; fi
+fi

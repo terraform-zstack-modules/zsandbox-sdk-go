@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export GOWORK=off PYTHONDONTWRITEBYTECODE=1
+contract="${SDK_CONTRACT_CANDIDATE_FILE:-generator/sandbox.openapi.json}"
+generated="${SDK_GENERATED_DIR:-internal/generated}"
+baseline="${SDK_CONTRACT_BASELINE_FILE:-}"
+digest="${SDK_CONTRACT_BASELINE_SHA256:-}"
+if [[ -z "$baseline" && -z "$digest" ]]; then
+    baseline=generator/release-baseline.openapi.json
+    digest=b3a6c2ec8ec48e0ca584419425bc0040362ad360fb79cb994e9caab79bf88198
+elif [[ -z "$baseline" || -z "$digest" ]]; then
+    echo "Supply both a trusted baseline file and its independently obtained digest." >&2
+    exit 1
+fi
+approval_key="${SDK_BREAKING_APPROVAL_KEY_FILE:-}"
+if [[ -z "$approval_key" && -n "${SDK_BREAKING_APPROVAL_PUBLIC_KEY:-}" ]]; then
+    approval_key="$(mktemp)"
+    trap 'unlink "$approval_key"' EXIT
+    printf '%s\n' "$SDK_BREAKING_APPROVAL_PUBLIC_KEY" > "$approval_key"
+fi
+go run -mod=readonly ./cmd/contract-gate --baseline "$baseline" --baseline-sha256 "$digest" \
+  --candidate "$contract" --approval-dir "${SDK_BREAKING_APPROVAL_DIR:-}" --approval-key "$approval_key"
+set -- "$contract"
+if [[ -n "${SDK_SERVICE_EXPORT_DIR:-}" ]]; then set -- "$@" --upstream "$SDK_SERVICE_EXPORT_DIR"; fi
+python3 generator/check_export.py "$@"
+scripts/sdkgen check "$contract" "$generated"
+go vet -mod=readonly ./...
+go test -mod=readonly -race -count=1 ./...
