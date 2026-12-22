@@ -63,7 +63,8 @@ func (c *SandboxClient) Workspace(ctx context.Context, id string) (WorkspaceView
 		return v, errors.New("invalid workspace id")
 	}
 	err := c.request(ctx, func(ctx context.Context, e ...wire.RequestEditorFn) (*http.Response, error) {
-		return c.wire.GetWorkspace(ctx, id, e...)
+		facts := wire.GetWorkspaceParamsXConsoleFactsV1
+		return c.wire.GetWorkspace(ctx, id, &wire.GetWorkspaceParams{XConsoleFacts: &facts}, e...)
 	}, &v)
 	if err == nil && (id != v.WorkspaceID || v.Phase == "" || v.Versions == nil) {
 		return WorkspaceView{}, errors.New("unconfirmed workspace")

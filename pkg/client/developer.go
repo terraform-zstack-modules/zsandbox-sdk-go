@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type SourceReceipt = wire.SourceReceipt
@@ -104,20 +105,64 @@ func (c *SandboxClient) Developer(ctx context.Context, id, key string, d Develop
 	return DeveloperResult{}, errDeveloper
 }
 
+// LookupPreview checks an original opening without creating or reactivating a preview.
+func (c *SandboxClient) LookupPreview(ctx context.Context, id, key, executionID string, seconds int64) (PreviewReceipt, error) {
+	port := int64(8080)
+	return c.Preview(ctx, id, key, PreviewCommand{Action: "lookup", ExecutionID: executionID, Port: &port, Seconds: &seconds, OriginalKey: &key})
+}
+
 func (c *SandboxClient) Preview(ctx context.Context, id, key string, d PreviewCommand) (PreviewReceipt, error) {
 	var out PreviewReceipt
 	if !readUUID.MatchString(id) || !readKey.MatchString(key) || !readUUID.MatchString(d.ExecutionID) {
 		return out, errDeveloper
 	}
+	lookup := d.Action == "lookup"
+	if lookup {
+		if value(d.OriginalKey) != key || value(d.Port) != 8080 || value(d.Seconds) < 1 || value(d.Seconds) > 600 || d.PreviewID != nil || d.Browser != nil {
+			return out, errDeveloper
+		}
+		// Only this validated, immutable lookup may use POST on a read-only client.
+		clone := *c
+		clone.readOnly = false
+		c = &clone
+	}
+	var reply struct {
+		PreviewReceipt
+		Closed *bool `json:"closed"`
+	}
 	err := c.request(ctx, func(ctx context.Context, e ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.DeveloperPreview(ctx, id, &wire.DeveloperPreviewParams{IdempotencyKey: key}, d, e...)
-	}, &out)
+	}, &reply)
 	if err != nil {
 		var problem *SandboxError
-		if d.Action == "open" && errors.As(err, &problem) && problem.Status == http.StatusNotFound && problem.Code == CodePreviewNotCreated {
+		if lookup && errors.Is(err, context.DeadlineExceeded) {
+			return PreviewReceipt{}, context.DeadlineExceeded
+		}
+		if lookup && errors.As(err, &problem) {
+			if problem.Status == 409 && problem.Code == CodePreviewUnconfirmed || problem.Status == 404 && problem.Code == "NOT_FOUND" {
+				return PreviewReceipt{}, &SandboxError{Status: problem.Status, Code: problem.Code, ExecutionID: d.ExecutionID}
+			}
+			if problem.Status >= 500 && problem.Status != 501 {
+				return PreviewReceipt{}, &SandboxError{Status: problem.Status, Code: "OUTCOME_UNKNOWN", ExecutionID: d.ExecutionID}
+			}
+		}
+		if (lookup || d.Action == "open") && errors.As(err, &problem) && problem.Status == http.StatusNotFound && problem.Code == CodePreviewNotCreated {
 			return PreviewReceipt{}, &SandboxError{Status: problem.Status, Code: problem.Code, ExecutionID: d.ExecutionID}
 		}
 		return PreviewReceipt{}, developerError(err, d.ExecutionID)
+	}
+	out = reply.PreviewReceipt
+	if reply.Closed == nil {
+		return PreviewReceipt{}, errDeveloper
+	}
+	out.Closed = *reply.Closed
+	if lookup {
+		if _, e := time.Parse(time.RFC3339Nano, value(out.ObservedAt)); e != nil {
+			return PreviewReceipt{}, errDeveloper
+		}
+		if _, e := time.Parse(time.RFC3339Nano, out.ExpiresAt); e != nil {
+			return PreviewReceipt{}, errDeveloper
+		}
 	}
 	u, err := url.Parse(out.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || !strings.HasPrefix(u.Hostname(), out.PreviewID+".") || u.RequestURI() != "/" || u.Fragment != "" || !readUUID.MatchString(out.PreviewID) || out.ExecutionID != d.ExecutionID || d.PreviewID != nil && out.PreviewID != *d.PreviewID {

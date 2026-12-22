@@ -56,3 +56,28 @@ func TestInputNotReplayed(t *testing.T) {
 		t.Fatal("lost input was acknowledged or replayed")
 	}
 }
+
+func TestLookupPreview(t *testing.T) {
+	const box = "01900000-0000-7000-8000-000000000012"
+	const eid = "01900000-0000-7000-8000-000000000013"
+	var calls atomic.Int32
+	c := deliveryClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Idempotency-Key") != "original" {
+			t.Error("unexpected key")
+		}
+		w.WriteHeader(409)
+		fmt.Fprint(w, `{"error":"PREVIEW_UNCONFIRMED"}`)
+	}).ReadOnly()
+	_, err := c.LookupPreview(context.Background(), box, "original", eid, 120)
+	var problem *SandboxError
+	if !errors.As(err, &problem) || problem.Code != "PREVIEW_UNCONFIRMED" || calls.Load() != 1 {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = c.LookupPreview(ctx, box, "original", eid, 120)
+	if !errors.Is(err, context.Canceled) || calls.Load() != 1 {
+		t.Fatal(err)
+	}
+}

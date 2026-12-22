@@ -231,17 +231,87 @@ func TestNetworkEvidence(t *testing.T) {
 	for _, direction := range []string{"outbound", "inbound"} {
 		h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"asOf":"2026-12-19T09:14:15Z","controlledRead":"denied","preview":"disabled","facts":{"inbound":{"direction":"inbound"},"outbound":{"direction":%q},"unavailable":["dns"],"lastDenial":{"reason":"READ_DENIED","generation":1}}}`, direction)
+			fmt.Fprintf(w, `{"asOf":"2026-12-19T09:14:15Z","controlledRead":"denied","preview":"disabled","facts":{"inbound":{"direction":"inbound"},"outbound":{"direction":%q},"operations":[{"operation":"fetch","target":"docs","source":"application-grant","status":"Succeeded","version":1,"expiresAt":"2026-12-20T00:00:00Z","reason":"UNRESOLVED","unresolved":true}],"unavailable":["dns"],"lastDenial":{"reason":"READ_DENIED","generation":1}}}`, direction)
 		}))
 		c, _ := NewSandboxClient(h.URL, func(context.Context) (string, error) { return "test", nil }, nil)
 		got, err := c.Network(context.Background(), "01900000-0000-7000-8000-000000000001")
 		h.Close()
 		if direction == "outbound" {
-			if err != nil || got.Facts == nil || got.Facts.LastDenial == nil || got.Facts.LastDenial.Reason != "READ_DENIED" || got.Facts.Inbound.ObservedAt != nil {
+			if err != nil || got.Facts == nil || len(got.Facts.Operations) != 1 || got.Facts.Operations[0].Reason != "UNRESOLVED" || got.Facts.LastDenial == nil || got.Facts.LastDenial.Reason != "READ_DENIED" || got.Facts.Inbound.ObservedAt != nil {
 				t.Fatal(got, err)
 			}
 		} else if !errors.Is(err, ErrIntegrity) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestInventoryAssist(t *testing.T) {
+	var calls atomic.Int32
+	c := deliveryClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		q := r.URL.Query()
+		if q.Get("suggest") == "team=" {
+			fmt.Fprint(w, `{"asOf":"2026-12-19T00:00:00Z","items":[],"hasMore":false,"suggestions":["team=评审+b"]}`)
+			return
+		}
+		if q.Get("labels") != `[["team","评审+b"],["stage","x=y"]]` {
+			t.Error(q)
+		}
+		fmt.Fprint(w, `{"asOf":"2026-12-19T00:00:00Z","items":[],"hasMore":false}`)
+	})
+	prefix := "team="
+	labels, e := InventoryLabels([][2]string{{"team", "评审+b"}, {"stage", "x=y"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	page, e := c.Inventory(context.Background(), InventoryQuery{Suggest: &prefix})
+	if e != nil || page.Suggestions == nil || (*page.Suggestions)[0] != "team=评审+b" {
+		t.Fatal(e)
+	}
+	if _, e = c.Inventory(context.Background(), InventoryQuery{Labels: labels}); e != nil {
+		t.Fatal(e)
+	}
+	key := "team"
+	for _, q := range []InventoryQuery{{Labels: labels, LabelKey: &key, LabelValue: &key}, {Labels: labels, Suggest: &prefix}} {
+		if _, e = c.Inventory(context.Background(), q); !errors.Is(e, ErrConsoleQuery) {
+			t.Fatal(e)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
+	}
+}
+
+func TestDiagnosticAnchor(t *testing.T) {
+	const id = "01900000-0000-7000-8000-000000000001"
+	const stamp = "2026-12-19T00:00:00.123456Z"
+	at, _ := time.Parse(time.RFC3339Nano, stamp)
+	anchor, direction := "9007199254740993", LogDirection("newer")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("asOf") != stamp || q.Get("direction") != "newer" || q.Get("anchor") != "9007199254740993" {
+			t.Error(q)
+		}
+		items := `[{"sequence":"9007199254740993","level":"info"}]`
+		if q.Has("level") {
+			items = "[]"
+		}
+		fmt.Fprintf(w, `{"asOf":%q,"hasMore":false,"items":%s}`, stamp, items)
+	}))
+	defer s.Close()
+	c, _ := NewSandboxClient(s.URL, func(context.Context) (string, error) { return "test", nil }, nil)
+	q := LogQuery{AsOf: &at, Anchor: &anchor, Direction: &direction}
+	if _, e := c.Logs(context.Background(), id, q); e != nil {
+		t.Fatal(e)
+	}
+	level := "warn"
+	q.Level = &level
+	if _, e := c.Logs(context.Background(), id, q); e != ErrIntegrity {
+		t.Fatal(e)
+	}
+	q.After = &anchor
+	if _, e := c.Logs(context.Background(), id, q); e != ErrConsoleQuery {
+		t.Fatal(e)
 	}
 }

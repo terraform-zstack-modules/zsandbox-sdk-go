@@ -117,6 +117,7 @@ func (e *SandboxCreateError) Unwrap() error { return e.Err }
 // Disk recovery requires an explicit new intent after a rejected memory wake.
 const (
 	CodePreviewNotCreated    = "PREVIEW_NOT_CREATED"
+	CodePreviewUnconfirmed   = "PREVIEW_UNCONFIRMED"
 	CodeDiskRequired         = "DISK_REQUIRED"
 	CodeTemplateUnavailable  = "TEMPLATE_UNAVAILABLE"
 	CodeDirectoryUnsupported = "DIRECTORY_UNSUPPORTED"
@@ -180,7 +181,13 @@ func (d sandboxDoer) Do(r *http.Request) (*http.Response, error) {
 		generated.AgentSandboxError
 		Code string `json:"code"`
 	}
-	_ = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&problem)
+	raw, readErr := io.ReadAll(io.LimitReader(res.Body, 8193))
+	if readErr != nil || len(raw) > 8192 || json.Unmarshal(raw, &problem) != nil {
+		return nil, &SandboxError{Status: res.StatusCode, Code: "INVALID_REPLY"}
+	}
+	if problem.Error == "" && (problem.Code == CodePreviewNotCreated || problem.Code == CodePreviewUnconfirmed) {
+		return nil, &SandboxError{Status: res.StatusCode, Code: "INVALID_REPLY"}
+	}
 	if problem.Error == "" {
 		problem.Error = problem.Code
 	}

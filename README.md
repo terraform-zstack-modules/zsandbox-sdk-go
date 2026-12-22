@@ -70,6 +70,32 @@ uses `mode := client.WorkspaceDisk` and
 `client.WorkspaceIntent{Action:"wake", Mode:&mode, WorkspaceID:&id, VersionID:&chosen, Lease:&w.Lease, TTLSeconds:&ttl}`
 with a new key. Verify the replacement SandboxID and file contents.
 
+## Inventory suggestions
+
+Check `inventoryAssist` first. Combine up to five distinct exact keys with AND. Keep their order when continuing a cursor. Request prefix suggestions separately. The response contains at most ten visible hints. Never put secrets in metadata. On older services use one legacy label filter.
+
+```
+labels, err := client.InventoryLabels([][2]string{{"team","qa"},{"stage","demo"}})
+if err != nil { return err }
+page, err := c.Inventory(ctx, client.InventoryQuery{Labels:labels})
+prefix := "team="
+hints, err := c.Inventory(ctx, client.InventoryQuery{Suggest:&prefix})
+```
+
+## Read-only preview lookup
+
+Use the same sandbox, execution, request key and original lifetime in seconds (120 here). This sends one lookup without reopening the preview on port 8080.
+
+```
+receipt, err := client.LookupPreview(ctx, sandboxID, originalKey, executionID, 120)
+```
+
+A closed receipt retains its preview ID. Only HTTP 404 with `PREVIEW_NOT_CREATED` confirms absence. Keep the key for `PREVIEW_UNCONFIRMED` (409), other 404 responses, denied access, cancellation and transport failures. Check access before looking up again. Never fall back to opening automatically.
+
 ## License
 
 [Apache License 2.0](LICENSE)
+
+To compare a directory version, use `Directory(ctx, id, DirectoryQuery{CheckVersion: &digest, Generation: &generation})` with the same path and generation as the original page. Omit paging. A result of `unknown` or an unsupported check requires manual refresh. Directory equality does not authorize writes.
+
+For logs, lifecycle or execution history, reuse the server time and a visible sequence from the same feed and filters, e.g. `Logs(ctx, id, LogQuery{AsOf: &page.AsOf, Anchor: &event.Sequence, Direction: &direction})`. Set `direction := client.LogDirection("older")` first. Keep sequence as a decimal string. The first page includes the anchor. Keep all parameters on cursor pages, choose older or newer and omit after. Refresh from the first page if the server time expires after ten minutes.

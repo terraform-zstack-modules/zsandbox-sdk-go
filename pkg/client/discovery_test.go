@@ -187,3 +187,26 @@ func TestCreateOnlyFence(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectoryCheck(t *testing.T) {
+	version, generation := strings.Repeat("a", 64), int64(7)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != "GET" || q.Get("generation") != "7" || q.Get("checkVersion") != version || len(q) != 2 {
+			t.Error("wrong scope", q)
+		}
+		fmt.Fprintf(w, `{"items":[],"version":%q,"change":"unchanged","truncated":false,"hasMore":false,"asOf":"2026-12-19T00:00:00Z"}`, version)
+	}))
+	defer s.Close()
+	c, _ := NewSandboxClient(s.URL, func(context.Context) (string, error) { return "test", nil }, nil)
+	query := DirectoryQuery{CheckVersion: &version, Generation: &generation}
+	const id = "01900000-0000-7000-8000-000000000001"
+	v, err := c.Directory(context.Background(), id, query)
+	if err != nil || v.Change != "unchanged" {
+		t.Fatal(v, err)
+	}
+	query.Cursor = &version
+	if _, err = c.Directory(context.Background(), id, query); err != ErrConsoleQuery {
+		t.Fatal(err)
+	}
+}
