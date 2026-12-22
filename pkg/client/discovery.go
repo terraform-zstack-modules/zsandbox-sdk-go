@@ -15,6 +15,7 @@ import (
 // original filters when passing NextCursor. Truncated means a scan bound
 // was reached even if the current page has no continuation.
 type Discovery[T any] struct {
+	Change          string           `json:"change,omitempty"`
 	Editor          *DirectoryEditor `json:"editor,omitempty"`
 	AsOf            time.Time        `json:"asOf"`
 	Items           []T              `json:"items"`
@@ -215,10 +216,19 @@ func (c *SandboxClient) Directory(ctx context.Context, id string, q DirectoryQue
 	if err := requireSegments(id); err != nil {
 		return Discovery[DirectoryEntry]{}, err
 	}
+	checking := q.CheckVersion != nil || q.Generation != nil
+	if checking && (q.CheckVersion == nil || !digest64.MatchString(*q.CheckVersion) || q.Generation == nil || *q.Generation < 1 || q.Limit != nil || q.Cursor != nil) {
+		return Discovery[DirectoryEntry]{}, ErrConsoleQuery
+	}
 	p, err := discover[DirectoryEntry](ctx, c, q.Limit, func(ctx context.Context, e ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.ListAgentSandboxDirectory(ctx, id, &q, e...)
 	})
 	if err == nil && (p.Truncated == nil || p.Version == "") {
+		return Discovery[DirectoryEntry]{}, ErrIntegrity
+	}
+	if err == nil && checking && (p.HasMore || len(p.Items) != 0 || (p.Change != "unknown" &&
+		(*p.Truncated || !digest64.MatchString(p.Version) || (p.Change != "unchanged" && p.Change != "changed") ||
+			(p.Change == "unchanged") != (*q.CheckVersion == p.Version)))) {
 		return Discovery[DirectoryEntry]{}, ErrIntegrity
 	}
 	return p, err

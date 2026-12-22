@@ -2,10 +2,14 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	wire "github.com/terraform-zstack-modules/zsandbox-sdk-go/internal/generated"
 )
@@ -15,6 +19,9 @@ type InventoryQuery = wire.QueryAgentSandboxesParams
 type InventoryState = wire.QueryAgentSandboxesParamsState
 type InventorySort = wire.QueryAgentSandboxesParamsSort
 type InventoryOrder = wire.QueryAgentSandboxesParamsOrder
+type ExecutionDirection = wire.ListAgentSandboxExecutionsParamsDirection
+type LifecycleDirection = wire.ListAgentSandboxLifecycleParamsDirection
+type LogDirection = wire.ListAgentSandboxLogsParamsDirection
 type ExecutionQuery = wire.ListAgentSandboxExecutionsParams
 type LifecycleQuery = wire.ListAgentSandboxLifecycleParams
 type LogQuery = wire.ListAgentSandboxLogsParams
@@ -33,6 +40,7 @@ type ConsoleCapabilities struct {
 type ActionDecision = wire.SandboxActionHint
 
 type ConsolePage[T any] struct {
+	Suggestions   *[]string       `json:"suggestions,omitempty"`
 	Watermark     string          `json:"watermark,omitempty"`
 	Expired       *bool           `json:"expired,omitempty"`
 	Truncated     *bool           `json:"truncated,omitempty"`
@@ -75,6 +83,7 @@ type NetworkDenial struct {
 	Source     string    `json:"source"`
 }
 type NetworkOperation struct {
+	Reason     string     `json:"reason,omitempty"`
 	Unresolved bool       `json:"unresolved,omitempty"`
 	Operation  string     `json:"operation"`
 	Target     string     `json:"target"`
@@ -181,44 +190,121 @@ func readConsolePage[T any](ctx context.Context, c *SandboxClient, after *string
 	return page, ctx.Err()
 }
 
+// InventoryLabels encodes exact key/value pairs in stable caller order.
+func InventoryLabels(pairs [][2]string) (*string, error) {
+	raw, err := json.Marshal(pairs)
+	if err != nil || len(pairs) == 0 || len(pairs) > 5 || len(raw) > 2048 {
+		return nil, ErrConsoleQuery
+	}
+	seen := map[string]bool{}
+	for _, pair := range pairs {
+		if seen[pair[0]] || !validInventoryPair(pair[0], pair[1]) {
+			return nil, ErrConsoleQuery
+		}
+		seen[pair[0]] = true
+	}
+	s := string(raw)
+	return &s, nil
+}
+
+func validInventoryPair(k, v string) bool {
+	lower := strings.ToLower(k)
+	return readKey.MatchString(k) && len(k) <= 64 && !strings.HasPrefix(lower, "system.") && !strings.HasPrefix(lower, "zsandbox.") && utf8.ValidString(v) && len(v) <= 256 && strings.IndexFunc(v, unicode.IsControl) < 0
+}
+
+func validInventoryAssist(q InventoryQuery) bool {
+	if q.Suggest != nil {
+		prefix := *q.Suggest
+		q.Suggest = nil
+		return q == (InventoryQuery{}) && prefix != "" && utf8.ValidString(prefix) && len(prefix) <= 128 && strings.IndexFunc(prefix, unicode.IsControl) < 0
+	}
+	if (q.LabelKey == nil) != (q.LabelValue == nil) {
+		return false
+	}
+	seen := map[string]bool{}
+	if q.LabelKey != nil {
+		if !validInventoryPair(*q.LabelKey, *q.LabelValue) {
+			return false
+		}
+		seen[*q.LabelKey] = true
+	}
+	if q.Labels != nil {
+		var pairs [][]*string
+		if len(*q.Labels) > 2048 || !utf8.ValidString(*q.Labels) || json.Unmarshal([]byte(*q.Labels), &pairs) != nil || len(pairs) == 0 || len(pairs)+len(seen) > 5 {
+			return false
+		}
+		for _, p := range pairs {
+			if len(p) != 2 || p[0] == nil || p[1] == nil || seen[*p[0]] || !validInventoryPair(*p[0], *p[1]) {
+				return false
+			}
+			seen[*p[0]] = true
+		}
+	}
+	return true
+}
+
 func (c *SandboxClient) Inventory(ctx context.Context, q InventoryQuery) (ConsolePage[SandboxDescription], error) {
-	if q.Cursor != nil && q.Offset != nil ||
+	if !validInventoryAssist(q) || q.Cursor != nil && q.Offset != nil ||
 		q.SandboxID != nil && !readUUID.MatchString(*q.SandboxID) ||
 		q.Sort != nil && *q.Sort != "createdAt" && *q.Sort != "expiresAt" ||
 		q.Order != nil && *q.Order != "asc" && *q.Order != "desc" {
 		return ConsolePage[SandboxDescription]{}, ErrConsoleQuery
 	}
-	return readConsolePage[SandboxDescription](ctx, c, nil, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
+	page, err := readConsolePage[SandboxDescription](ctx, c, nil, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.QueryAgentSandboxes(ctx, &q, edit...)
 	})
+	if err == nil && q.Suggest != nil {
+		if page.HasMore || len(page.Items) > 0 || page.Suggestions == nil || len(*page.Suggestions) > 10 {
+			return ConsolePage[SandboxDescription]{}, ErrIntegrity
+		}
+		for _, s := range *page.Suggestions {
+			k, v, ok := strings.Cut(s, "=")
+			if !ok || !validInventoryPair(k, v) {
+				return ConsolePage[SandboxDescription]{}, ErrIntegrity
+			}
+		}
+	}
+	return page, err
 }
 
-func (c *SandboxClient) diagnosticPage(ctx context.Context, id string, cursor, after, executionID *string, generation *int64, call jsonCall) (ConsolePage[DiagnosticEvent], error) {
+func (c *SandboxClient) diagnosticPage(ctx context.Context, id string, cursor, after, executionID *string, generation *int64, asOf *time.Time, anchor, direction *string, call jsonCall) (ConsolePage[DiagnosticEvent], error) {
 	if err := requireSegments(id); err != nil {
 		return ConsolePage[DiagnosticEvent]{}, err
 	}
-	if after != nil && (cursor != nil || *after == "") ||
+	if anchor != nil {
+		n, err := strconv.ParseInt(*anchor, 10, 64)
+		if err != nil || n < 1 || strconv.FormatInt(n, 10) != *anchor || direction == nil || (*direction != "older" && *direction != "newer") {
+			return ConsolePage[DiagnosticEvent]{}, ErrConsoleQuery
+		}
+	}
+	if (direction != nil && anchor == nil) || (asOf != nil && asOf.IsZero()) ||
+		after != nil && (cursor != nil || anchor != nil || asOf != nil || *after == "") ||
 		executionID != nil && !readUUID.MatchString(*executionID) ||
 		generation != nil && *generation < 0 {
 		return ConsolePage[DiagnosticEvent]{}, ErrConsoleQuery
 	}
-	return readConsolePage[DiagnosticEvent](ctx, c, after, call)
+	page, err := readConsolePage[DiagnosticEvent](ctx, c, after, call)
+	if err == nil && ((asOf != nil && !page.AsOf.Equal(*asOf)) ||
+		(anchor != nil && cursor == nil && (len(page.Items) == 0 || page.Items[0].Sequence != *anchor))) {
+		return ConsolePage[DiagnosticEvent]{}, ErrIntegrity
+	}
+	return page, err
 }
 
 func (c *SandboxClient) Executions(ctx context.Context, id string, q ExecutionQuery) (ConsolePage[DiagnosticEvent], error) {
-	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
+	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, q.AsOf, q.Anchor, (*string)(q.Direction), func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.ListAgentSandboxExecutions(ctx, id, &q, edit...)
 	})
 }
 
 func (c *SandboxClient) Lifecycle(ctx context.Context, id string, q LifecycleQuery) (ConsolePage[DiagnosticEvent], error) {
-	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
+	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, q.AsOf, q.Anchor, (*string)(q.Direction), func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.ListAgentSandboxLifecycle(ctx, id, &q, edit...)
 	})
 }
 
 func (c *SandboxClient) Logs(ctx context.Context, id string, q LogQuery) (ConsolePage[DiagnosticEvent], error) {
-	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
+	return c.diagnosticPage(ctx, id, q.Cursor, q.After, q.ExecutionID, q.Generation, q.AsOf, q.Anchor, (*string)(q.Direction), func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
 		return c.wire.ListAgentSandboxLogs(ctx, id, &q, edit...)
 	})
 }
@@ -230,7 +316,8 @@ func (c *SandboxClient) Network(ctx context.Context, id string) (NetworkPolicy, 
 	var v NetworkPolicy
 	err := c.request(ctx, func(ctx context.Context, edit ...wire.RequestEditorFn) (*http.Response, error) {
 		prefer := wire.IncludeOperations
-		return c.wire.GetAgentSandboxNetwork(ctx, id, &wire.GetAgentSandboxNetworkParams{Prefer: &prefer}, edit...)
+		facts := wire.GetAgentSandboxNetworkParamsXConsoleFactsV1
+		return c.wire.GetAgentSandboxNetwork(ctx, id, &wire.GetAgentSandboxNetworkParams{Prefer: &prefer, XConsoleFacts: &facts}, edit...)
 	}, &v)
 	if err == nil && (v.AsOf.IsZero() || v.ControlledRead == "" || v.Preview == "" ||
 		v.Facts != nil && (v.Facts.Inbound.Direction != "inbound" || v.Facts.Outbound.Direction != "outbound" || v.Facts.Unavailable == nil)) {
