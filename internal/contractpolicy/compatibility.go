@@ -211,12 +211,15 @@ func breakingOpenAPIChange(old, current map[string]any) bool {
 		if !exists {
 			return true
 		}
+		if !equalJSON(toMap(oldPath)["parameters"], toMap(newPath)["parameters"]) {
+			return true
+		}
 		for method, oldOperation := range toMap(oldPath) {
 			if !isMethod(method) {
 				continue
 			}
 			newOperation, exists := toMap(newPath)[method]
-			if !exists || breakingOperation(toMap(oldOperation), toMap(newOperation)) {
+			if !exists || breakingOperation(toMap(oldOperation), toMap(newOperation), toMap(oldPath)["parameters"]) {
 				return true
 			}
 			collectRequestSchemas(old, toMap(oldOperation)["requestBody"], make(map[string]bool), requestSchemas)
@@ -304,8 +307,62 @@ func restrictsExistingRequestProperty(old, current any) bool {
 	return false
 }
 
-func breakingOperation(old, current map[string]any) bool {
-	for _, field := range []string{"operationId", "security", "parameters", "requestBody"} {
+// Only append optional, distinct query or header parameters. Preserve the
+// existing sequence and reject overrides of inherited path parameters.
+func compatibleParameters(old, current, inherited any) bool {
+	if equalJSON(old, current) {
+		return true
+	}
+	before, after := valueAsSlice(old), valueAsSlice(current)
+	if (old != nil && before == nil) || len(after) <= len(before) ||
+		(inherited != nil && valueAsSlice(inherited) == nil) {
+		return false
+	}
+	for i, p := range before {
+		if !equalJSON(p, after[i]) {
+			return false
+		}
+	}
+	type key struct{ in, name string }
+	seen := make(map[key]bool)
+	for _, group := range [][]any{valueAsSlice(inherited), after} {
+		for _, item := range group {
+			p := toMap(item)
+			in, _ := p["in"].(string)
+			name, _ := p["name"].(string)
+			if _, ref := p["$ref"]; ref || in == "" || strings.TrimSpace(name) == "" {
+				return false
+			}
+			if in == "header" {
+				name = strings.ToLower(name)
+			}
+			k := key{in, name}
+			if seen[k] {
+				return false
+			}
+			seen[k] = true
+		}
+	}
+	for _, item := range after[len(before):] {
+		p := toMap(item)
+		if p["in"] != "query" && p["in"] != "header" {
+			return false
+		}
+		if required, present := p["required"]; present && required != false {
+			return false
+		}
+		if toMap(p["schema"]) == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func breakingOperation(old, current map[string]any, inherited any) bool {
+	if !compatibleParameters(old["parameters"], current["parameters"], inherited) {
+		return true
+	}
+	for _, field := range []string{"operationId", "security", "requestBody"} {
 		if !equalJSON(old[field], current[field]) {
 			return true
 		}
