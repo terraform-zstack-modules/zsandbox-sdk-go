@@ -83,15 +83,17 @@ type NetworkDenial struct {
 	Source     string    `json:"source"`
 }
 type NetworkOperation struct {
-	Reason     string     `json:"reason,omitempty"`
-	Unresolved bool       `json:"unresolved,omitempty"`
-	Operation  string     `json:"operation"`
-	Target     string     `json:"target"`
-	Version    int64      `json:"version"`
-	Source     string     `json:"source"`
-	Status     string     `json:"status"`
-	ExpiresAt  time.Time  `json:"expiresAt"`
-	ObservedAt *time.Time `json:"observedAt,omitempty"`
+	RateLimitedCount  *int64     `json:"rateLimitedCount,omitempty"`
+	RateWindowSeconds *int64     `json:"rateWindowSeconds,omitempty"`
+	Reason            string     `json:"reason,omitempty"`
+	Unresolved        bool       `json:"unresolved,omitempty"`
+	Operation         string     `json:"operation"`
+	Target            string     `json:"target"`
+	Version           int64      `json:"version"`
+	Source            string     `json:"source"`
+	Status            string     `json:"status"`
+	ExpiresAt         time.Time  `json:"expiresAt"`
+	ObservedAt        *time.Time `json:"observedAt,omitempty"`
 }
 type NetworkFacts struct {
 	Operations  []NetworkOperation `json:"operations,omitempty"`
@@ -325,7 +327,8 @@ func (c *SandboxClient) Network(ctx context.Context, id string) (NetworkPolicy, 
 	}
 	if err == nil && v.Facts != nil {
 		for _, op := range v.Facts.Operations {
-			if op.Operation == "" || op.Target == "" || op.Version < 1 || op.Source != "application-grant" || op.Status == "" || op.ExpiresAt.IsZero() {
+			if (op.RateLimitedCount != nil && *op.RateLimitedCount < 0) || (op.RateWindowSeconds != nil && *op.RateWindowSeconds < 1) ||
+				op.Operation == "" || op.Target == "" || op.Version < 1 || op.Source != "application-grant" || op.Status == "" || op.ExpiresAt.IsZero() {
 				return NetworkPolicy{}, ErrIntegrity
 			}
 		}

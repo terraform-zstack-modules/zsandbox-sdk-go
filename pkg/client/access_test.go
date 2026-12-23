@@ -43,3 +43,17 @@ func TestRegisteredRead(t *testing.T) {
 		t.Fatal("unexpected upstream request")
 	}
 }
+
+func TestRegisteredReadRecovery(t *testing.T) {
+	const id = "01900000-0000-7000-8000-000000000012"
+	var calls atomic.Int32
+	c := deliveryClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, `{"error":"UNAVAILABLE"}`, 503)
+	})
+	_, submit := c.SubmitRead(context.Background(), id, "original", "summary", "2026-01-02")
+	_, lookup := c.ReadStatus(context.Background(), id, "original")
+	if Recovery(submit, true) != "check_original" || Recovery(lookup, false) != "retry_read" || calls.Load() != 2 {
+		t.Fatalf("submit=%s lookup=%s requests=%d", Recovery(submit, true), Recovery(lookup, false), calls.Load())
+	}
+}
