@@ -17,6 +17,7 @@ func (*ReadUnknown) Error() string {
 	return "registered read outcome unknown; query the original request key"
 }
 
+var errReadStatusUnavailable = errors.New("registered read status unavailable")
 var readOperation = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
 var readKey = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 var readUUID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -61,7 +62,7 @@ func (c *SandboxClient) registeredRead(ctx context.Context, key string, submit b
 	if ctx.Err() != nil {
 		return ReadResult{}, ctx.Err()
 	}
-	return ReadResult{}, errors.New("registered read status unavailable")
+	return ReadResult{}, errReadStatusUnavailable
 }
 
 // SubmitRead sends a single request. After a transport failure use ReadStatus.
